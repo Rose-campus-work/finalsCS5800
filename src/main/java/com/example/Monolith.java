@@ -4,6 +4,33 @@ import java.util.*;
 
 public class Monolith 
 {
+    public static void main(String[] args) 
+    {
+        // Assemble validation chain
+        ValidationHandler validator = new NonEmptyOrderValidator();
+        validator.setNext(new FraudCheckValidator());
+
+        // Wire monolith facade
+        OrderProcessingFacade facade = new OrderProcessingFacade(
+                validator,
+                new StripePaymentAdapter(),
+                List.of(new EmailNotifier(), new WarehouseNotifier()),
+                AppConfig.getInstance()
+        );
+
+        // Build request using Builder + Decorator
+        Order order = new Order.Builder("ORD-1001")
+                .email("Doe@example.com")
+                .addItem(new GiftWrapDecorator(new BaseProduct("Mechanical Keyboard", 120.00)))
+                .addItem(new BaseProduct("USB-C Cable", 15.00))
+                .express(true)
+                .build();
+
+        // Execute request -> response
+        OrderReceipt receipt = facade.placeOrder(order, new VipPricing());
+        System.out.println("Response DTO: " + receipt);
+    }
+
     // 1. SINGLETON PATTERN: Centralized application configuration
     static class AppConfig 
     {
@@ -171,26 +198,48 @@ public class Monolith
         }
     }
 
-    // FACADE PATTERN: Simplified interface for order processing
-    static class InitialOrderService 
+    // Structured immutable response DTO
+    record OrderReceipt(String orderId, double totalCharged, boolean confirmed) {}
+
+    // Refactored Facade with Dependency Injection
+    static class OrderProcessingFacade 
     {
-        private final List<OrderObserver> observers = new ArrayList<>();
-        public void addObserver(OrderObserver obs) { observers.add(obs); }
+        private final ValidationHandler validationChain;
+        private final PaymentGateway paymentGateway;
+        private final List<OrderObserver> observers;
+        private final AppConfig config;
 
-        public void process(Order order, PricingStrategy pricing) {
-            ValidationHandler validator = new NonEmptyOrderValidator();
-            validator.setNext(new FraudCheckValidator());
-            validator.validate(order);
+        public OrderProcessingFacade(ValidationHandler validationChain, PaymentGateway paymentGateway, List<OrderObserver> observers, AppConfig config) 
+        {
+            this.validationChain = validationChain;
+            this.paymentGateway = paymentGateway;
+            this.observers = List.copyOf(observers);
+            this.config = config;
+        }
 
+        public OrderReceipt placeOrder(Order order, PricingStrategy pricingStrategy) 
+        {
+            // 1. Validate request via Chain of Responsibility
+            validationChain.validate(order);
+
+            // 2. Calculate subtotal using Decorated items + Strategy + Singleton config
             double subtotal = order.items.stream().mapToDouble(OrderItem::getCost).sum();
-            double discounted = pricing.applyDiscount(subtotal);
-            double total = discounted * (1 + AppConfig.getInstance().getTaxRate()) + (order.expressShipping ? 15.0 : 0.0);
+            double discounted = pricingStrategy.applyDiscount(subtotal);
+            double shipping = order.expressShipping ? 15.00 : 0.00;
+            double finalTotal = (discounted * (1.0 + config.getTaxRate())) + shipping;
 
-            PaymentGateway gateway = new StripePaymentAdapter();
-            if (gateway.pay(order.orderId, total)) 
+            // 3. Execute payment through Adapter
+            boolean paid = paymentGateway.pay(order.orderId, finalTotal);
+            if (!paid) 
             {
-                observers.forEach(o -> o.onOrderConfirmed(order, total));
+                throw new RuntimeException("Payment failed for order: " + order.orderId);
             }
+
+            // 4. Notify downstream listeners via Observer
+            observers.forEach(observer -> observer.onOrderConfirmed(order, finalTotal));
+
+            // 5. Return structured response
+            return new OrderReceipt(order.orderId, finalTotal, true);
         }
     }
 }
