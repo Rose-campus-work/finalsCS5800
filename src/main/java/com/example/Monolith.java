@@ -166,7 +166,7 @@ public class Monolith
         }
     }
 
-    static class StripePaymentAdapter implements PaymentGateway 
+    static class StripePaymentAdapter implements PaymentGateway //converts dollars to cents and adapts to the legacy SDK
     {
         private final LegacyStripeSdk sdk = new LegacyStripeSdk();
         public boolean pay(String orderId, double amount) 
