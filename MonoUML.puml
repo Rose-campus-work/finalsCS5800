@@ -1,0 +1,172 @@
+@startuml
+title Cart (Refactored Monolith) - Class Diagram
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+
+package "Domain & Configuration" {
+    class TaxConfig <<Singleton>> {
+        - {static} instance: TaxConfig
+        - taxRate: double
+        - TaxConfig()
+        + {static} getInstance(): TaxConfig
+        + getTaxRate(): double
+    }
+
+    class Order {
+        - customerId: String
+        - itemTotal: double
+        - giftWrap: boolean
+        - expressShipping: boolean
+        - vipCustomer: boolean
+        - Order(builder: Builder)
+    }
+
+    class "Order.Builder" as OrderBuilder <<Builder>> {
+        - customerId: String
+        - itemTotal: double
+        - giftWrap: boolean
+        - expressShipping: boolean
+        - vipCustomer: boolean
+        + customerId(id: String): Builder
+        + itemTotal(total: double): Builder
+        + giftWrap(flag: boolean): Builder
+        + expressShipping(flag: boolean): Builder
+        + vipCustomer(flag: boolean): Builder
+        + build(): Order
+    }
+
+    class OrderReceipt <<Record>> {
+        + customerId: String
+        + subtotal: double
+        + discount: double
+        + tax: double
+        + finalTotal: double
+    }
+}
+
+package "Cost Calculation (Decorator & Strategy)" {
+    interface OrderCost {
+        + getCost(): double
+        + getDescription(): String
+    }
+
+    class BaseOrderCost {
+        - baseAmount: double
+        + getCost(): double
+        + getDescription(): String
+    }
+
+    abstract class OrderCostDecorator <<Decorator>> {
+        # wrapped: OrderCost
+        + OrderCostDecorator(wrapped: OrderCost)
+    }
+
+    class GiftWrapDecorator {
+        + getCost(): double
+        + getDescription(): String
+    }
+
+    class ExpressShippingDecorator {
+        + getCost(): double
+        + getDescription(): String
+    }
+
+    interface PricingStrategy <<Strategy>> {
+        + applyDiscount(subtotal: double): double
+    }
+
+    class RegularPricing {
+        + applyDiscount(subtotal: double): double
+    }
+
+    class VipPricing {
+        + applyDiscount(subtotal: double): double
+    }
+}
+
+package "Validation Pipeline (Chain of Responsibility)" {
+    abstract class OrderValidator <<Chain of Responsibility>> {
+        - next: OrderValidator
+        + setNext(next: OrderValidator): OrderValidator
+        + validate(order: Order): void
+        # checkNext(order: Order): void
+    }
+
+    class InventoryValidator {
+        + validate(order: Order): void
+    }
+
+    class FraudValidator {
+        + validate(order: Order): void
+    }
+}
+
+package "Payment & Notifications (Adapter & Observer)" {
+    interface PaymentProcessor {
+        + pay(amount: double): boolean
+    }
+
+    class LegacyPaymentGateway {
+        + processCents(cents: int): boolean
+    }
+
+    class LegacyPaymentAdapter <<Adapter>> {
+        - gateway: LegacyPaymentGateway
+        + pay(amount: double): boolean
+    }
+
+    interface OrderObserver <<Observer>> {
+        + onOrderPlaced(receipt: OrderReceipt): void
+    }
+
+    class EmailReceiptObserver {
+        + onOrderPlaced(receipt: OrderReceipt): void
+    }
+
+    class WarehouseObserver {
+        + onOrderPlaced(receipt: OrderReceipt): void
+    }
+}
+
+package "Orchestration" {
+    class RefactoredOrderFacade <<Facade>> {
+        - validatorChain: OrderValidator
+        - pricingStrategy: PricingStrategy
+        - paymentProcessor: PaymentProcessor
+        - taxConfig: TaxConfig
+        - observers: List<OrderObserver>
+        + RefactoredOrderFacade(validator, pricing, payment, taxConfig)
+        + addObserver(observer: OrderObserver): void
+        + placeOrder(order: Order): OrderReceipt
+    }
+}
+
+' Relationships
+OrderBuilder ..> Order : builds
+OrderCost <|.. BaseOrderCost
+OrderCost <|.. OrderCostDecorator
+OrderCostDecorator o-- OrderCost : wraps
+OrderCostDecorator <|-- GiftWrapDecorator
+OrderCostDecorator <|-- ExpressShippingDecorator
+
+PricingStrategy <|.. RegularPricing
+PricingStrategy <|.. VipPricing
+
+OrderValidator o-- OrderValidator : next
+OrderValidator <|-- InventoryValidator
+OrderValidator <|-- FraudValidator
+
+PaymentProcessor <|.. LegacyPaymentAdapter
+LegacyPaymentAdapter --> LegacyPaymentGateway : adapts
+
+OrderObserver <|.. EmailReceiptObserver
+OrderObserver <|.. WarehouseObserver
+
+RefactoredOrderFacade --> OrderValidator
+RefactoredOrderFacade --> PricingStrategy
+RefactoredOrderFacade --> PaymentProcessor
+RefactoredOrderFacade --> TaxConfig
+RefactoredOrderFacade o-- OrderObserver : notifies
+RefactoredOrderFacade ..> OrderCost : wraps dynamically
+RefactoredOrderFacade ..> OrderReceipt : returns
+@enduml
