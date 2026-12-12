@@ -4,11 +4,11 @@ skinparam classAttributeIconSize 0
 skinparam linetype ortho
 
 package "Domain & Configuration" {
-    class TaxConfig <<Singleton>> {
-        - {static} instance: TaxConfig
+    class AppConfig <<Singleton>> {
+        - {static} instance: AppConfig
         - taxRate: double
-        - TaxConfig()
-        + {static} getInstance(): TaxConfig
+        - AppConfig()
+        + {static} getInstance(): AppConfig
         + getTaxRate(): double
     }
 
@@ -133,9 +133,9 @@ package "Orchestration" {
         - validatorChain: OrderValidator
         - pricingStrategy: PricingStrategy
         - paymentProcessor: PaymentProcessor
-        - taxConfig: TaxConfig
+        - appConfig: AppConfig
         - observers: List<OrderObserver>
-        + RefactoredOrderFacade(validator, pricing, payment, taxConfig)
+        + RefactoredOrderFacade(validator, pricing, payment, appConfig)
         + addObserver(observer: OrderObserver): void
         + placeOrder(order: Order): OrderReceipt
     }
@@ -165,7 +165,7 @@ OrderObserver <|.. WarehouseObserver
 RefactoredOrderFacade --> OrderValidator
 RefactoredOrderFacade --> PricingStrategy
 RefactoredOrderFacade --> PaymentProcessor
-RefactoredOrderFacade --> TaxConfig
+RefactoredOrderFacade --> AppConfig
 RefactoredOrderFacade o-- OrderObserver : notifies
 RefactoredOrderFacade ..> OrderCost : wraps dynamically
 RefactoredOrderFacade ..> OrderReceipt : returns
